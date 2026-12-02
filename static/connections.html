@@ -2770,14 +2770,12 @@
             nameSpan.textContent = f.display_name || f.name;
             nameSpan.title = f.display_name ? f.name + (f.description ? ' \u2014 ' + f.description : '') : (f.description || f.name);
             nameRow.appendChild(nameSpan);
-            if (folderEntryCounts[key] !== undefined) {
+            var nested = nestedEntryCount(f.scope, path);
+            if (folderEntryCounts[key] !== undefined || nested > 0) {
                 // Entry count as a small right-aligned pill on the name line.
-                var count = folderEntryCounts[key];
                 var countSpan = document.createElement('span');
                 countSpan.className = 'folder-count';
-                countSpan.setAttribute('data-count', count);
-                countSpan.textContent = count;
-                countSpan.title = count + (count === 1 ? ' entry' : ' entries');
+                setFolderCountBadge(countSpan, folderEntryCounts[key], nested);
                 nameRow.appendChild(countSpan);
             }
             if (showScope) {
@@ -7247,9 +7245,42 @@
                 }
             }
             if (!badge || !/\d/.test(badge.textContent)) { renderFolders(); return; }
-            badge.textContent = badge.textContent.replace(/\d[\d,]*/, String(n));
-            badge.setAttribute('data-count', String(n));
-            badge.title = n + ' entr' + (n === 1 ? 'y' : 'ies');
+            setFolderCountBadge(badge, n, nestedEntryCount(scope, path));
+        }
+
+        // A folder's badge counts what is inside it, subfolders included, so
+        // a parent that only holds folders does not read as empty. The
+        // tooltip splits the two. `direct` is undefined for a folder listed
+        // only because something below it is shared with the viewer.
+        function setFolderCountBadge(el, direct, nested) {
+            var own = direct || 0, total = own + nested;
+            el.textContent = String(total);
+            el.setAttribute('data-count', String(total));
+            var title = own + (own === 1 ? ' entry' : ' entries');
+            if (nested > 0) title += ' here, ' + nested + ' in subfolders';
+            el.title = title;
+        }
+
+        // Entries in a folder's subfolders (at any depth), from the search
+        // index, which holds every entry the viewer can open tree-wide. The
+        // tree loads subfolders lazily, so it cannot count them itself. 0
+        // until the index has loaded; recounted once per index.
+        var nestedCountsFor = null, nestedCounts = {};
+        function nestedEntryCount(scope, path) {
+            var idx = window.rgSearchIndex;
+            if (!idx) return 0;
+            if (nestedCountsFor !== idx) {
+                nestedCountsFor = idx;
+                nestedCounts = {};
+                idx.forEach(function(r) {
+                    var parts = (r.folderPath || '').split('/');
+                    for (var i = 1; i < parts.length; i++) {
+                        var k = folderKey(r.scope, parts.slice(0, i).join('/'));
+                        nestedCounts[k] = (nestedCounts[k] || 0) + 1;
+                    }
+                });
+            }
+            return nestedCounts[folderKey(scope, path)] || 0;
         }
 
         // Wrap renderFolders(): preserve the sidebar's scroll position across
@@ -7658,9 +7689,11 @@
     <script>
         // The global search (search.js) loads the full address-book index; the
         // credentials banner reads it (window.rgSearchIndex) for a complete
-        // view, so refresh it whenever the index is ready or changes.
+        // view, so refresh it whenever the index is ready or changes. The
+        // folder badges count subfolder entries from it too.
         document.addEventListener('rg-search-index-ready', function() {
             try { if (typeof updateCredBanner === 'function') updateCredBanner(); } catch (e) {}
+            try { if (folders.length) renderFolders(); } catch (e) {}
         });
     </script>
 </body>
